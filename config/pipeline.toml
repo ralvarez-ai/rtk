@@ -1,0 +1,11 @@
+schema_version = 1
+
+# Enables PreToolUse command rewriting (`rtk:default`) plus PostToolUse output
+# compression (`term`, `lockfile`, `matches`, `web`).
+#
+# Kept off deliberately:
+# - `strip-line-numbers`: Edit tools and CodeGraph rely on line numbers.
+# - `json-reads`: Edit tools need verbatim JSON keys and formatting.
+# - `hook.after_tool.mcp`: `codegraph_explore` and `ctx_*` already manage sizing.
+[pipeline]
+extends = ["rtk:posthook"]

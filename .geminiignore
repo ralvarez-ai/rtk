@@ -1,0 +1,7 @@
+.codegraph/
+.task/
+__pycache__/
+*.pyc
+.claude/skills/
+.opencode/skills/
+.agents/skills/

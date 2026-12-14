@@ -1,0 +1,58 @@
+schema_version = 1
+
+[filters.gofmt]
+description = "Compact gofmt output"
+match_command = "^gofmt\\b"
+strip_ansi = true
+strip_lines_matching = ["^\\s*$"]
+max_lines = 80
+on_empty = "gofmt: ok"
+
+[[tests.gofmt]]
+name = "empty clean check"
+input = ""
+expected = "gofmt: ok"
+
+[[tests.gofmt]]
+name = "lists unformatted files"
+input = "a.go\n\nb.go\n"
+expected = "a.go\nb.go"
+
+[filters.rsk]
+description = "Compact rsk CLI output — strip blanks and box rules"
+match_command = "^rsk\\s+(?:status|list|catalog|check|sync|update)\\b"
+strip_ansi = true
+strip_lines_matching = ["^\\s*$", "^─+$"]
+truncate_lines_at = 160
+max_lines = 100
+
+[[tests.rsk]]
+name = "strips dividers and blanks"
+input = "Project\n────────────────────────────────────────────────\n\n reg docs-architect 1.2.3\n"
+expected = "Project\n reg docs-architect 1.2.3"
+
+[filters.codegraph-cli]
+description = "Compact codegraph CLI output (excludes serve)"
+match_command = "^codegraph\\s+(?:init|sync|status|explore|stats)\\b"
+strip_ansi = true
+strip_lines_matching = ["^\\s*$"]
+truncate_lines_at = 160
+max_lines = 100
+
+[[tests.codegraph-cli]]
+name = "strips blank lines"
+input = "Indexed 42 files\n\nDone\n"
+expected = "Indexed 42 files\nDone"
+
+[filters.pgrep]
+description = "Compact pgrep output"
+match_command = "^pgrep\\b"
+strip_ansi = true
+strip_lines_matching = ["^\\s*$"]
+max_lines = 40
+on_empty = "pgrep: no match"
+
+[[tests.pgrep]]
+name = "no matches"
+input = ""
+expected = "pgrep: no match"

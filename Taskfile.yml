@@ -1,0 +1,216 @@
+version: '3'
+
+# Shared RTK installation, config, pipeline, and custom filters for this machine.
+# Sibling agent repos (`antigravity`, `claude`, `opencode`) delegate core RTK
+# installation here and only own their own agent hook registration.
+#
+#   task check     report what is applied (read-only, exit 0)
+#   task verify    same check, exit 1 if anything is missing
+#   task install   binary + config + pipeline + filters + trust + agent hooks
+
+vars:
+  RTK_VERSION: v1.3.0
+  RTK_CONFIG_DIR:
+    sh: echo "${XDG_CONFIG_HOME:-$HOME/.config}/rtk"
+  OC_DIR:
+    sh: echo "${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
+  CLAUDE_DIR:
+    sh: echo "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  AGY_DIR:
+    sh: echo "${ANTIGRAVITY_CONFIG_DIR:-$HOME/.gemini/config}"
+  INSTALL_CFG: '{{.TASKFILE_DIR}}/scripts/install-config.py'
+
+tasks:
+  default:
+    desc: List the tasks
+    silent: true
+    cmds:
+      - task --list
+
+  install:
+    desc: Install RTK binary, config, pipeline, custom filters, trust, and all agent hooks
+    cmds:
+      - task: install:core
+      - task: install:agents
+      - task: check
+
+  install:core:
+    desc: Install RTK binary, config.toml, pipeline.toml, filters.toml, and trust (agent-agnostic)
+    cmds:
+      - task: install:bin
+      - task: install:config
+      - task: install:trust
+      - task: install:validate
+
+  install:bin:
+    desc: Install the pinned RTK binary (checksum-verified)
+    status:
+      - test "$(rtk --version 2>/dev/null)" = "rtk {{trimPrefix "v" .RTK_VERSION}}"
+    cmds:
+      - |
+        set -eu
+        tmp=$(mktemp -d)
+        trap 'rm -rf "$tmp"' EXIT
+        curl -fsSL https://raw.githubusercontent.com/rtk-ai/rtk/refs/heads/master/install.sh -o "$tmp/install.sh"
+        RTK_VERSION={{.RTK_VERSION}} sh "$tmp/install.sh"
+        rtk gain >/dev/null || { echo "rtk gain failed: wrong rtk binary on PATH?" >&2; exit 1; }
+
+  install:config:
+    desc: Install config.toml, pipeline.toml, and filters.toml into ~/.config/rtk (backs up edits)
+    status:
+      - python3 {{.INSTALL_CFG}} "{{.RTK_CONFIG_DIR}}" config --check >/dev/null 2>&1
+    cmds:
+      - python3 {{.INSTALL_CFG}} "{{.RTK_CONFIG_DIR}}" config
+
+  install:config:dry:
+    desc: Preview managed RTK config file changes without writing
+    cmds:
+      - python3 {{.INSTALL_CFG}} "{{.RTK_CONFIG_DIR}}" config --dry-run
+
+  install:trust:
+    desc: Trust the installed filters.toml if its SHA-256 is not currently trusted
+    status:
+      - |
+        hash=$(sha256sum "{{.RTK_CONFIG_DIR}}/filters.toml" 2>/dev/null | cut -d' ' -f1)
+        [ -n "$hash" ] && rtk trust --list 2>/dev/null | grep -q "sha256:$hash"
+    cmds:
+      - rtk trust --yes
+
+  install:validate:
+    desc: Validate the active RTK pipeline
+    cmds:
+      - rtk pipeline validate
+      - rtk pipeline test
+
+  install:agents:
+    desc: Register RTK hooks/plugins across OpenCode, Claude Code, and Antigravity
+    cmds:
+      - task: install:agent:opencode
+      - task: install:agent:claude
+      - task: install:agent:antigravity
+
+  install:agent:opencode:
+    desc: Register the RTK OpenCode plugin (hook-only; also ensures Claude hook)
+    status:
+      - test "$(rtk --version 2>/dev/null)" = "rtk {{trimPrefix "v" .RTK_VERSION}}"
+      - test -f "{{.OC_DIR}}/plugins/rtk.ts"
+    cmds:
+      - rtk init -g --opencode --hook-only --auto-patch
+
+  install:agent:claude:
+    desc: Register the RTK Claude Code hooks (PreToolUse + PostToolUse for posthook)
+    status:
+      - test "$(rtk --version 2>/dev/null)" = "rtk {{trimPrefix "v" .RTK_VERSION}}"
+      - grep -q 'rtk hook claude' "{{.CLAUDE_DIR}}/settings.json"
+      - grep -q '"PostToolUse"' "{{.CLAUDE_DIR}}/settings.json"
+    cmds:
+      - rtk init -g --hook-only --auto-patch
+
+  install:agent:antigravity:
+    desc: Register the RTK Antigravity plugin
+    status:
+      - test "$(rtk --version 2>/dev/null)" = "rtk {{trimPrefix "v" .RTK_VERSION}}"
+      - test -f "{{.AGY_DIR}}/plugins/rtk/hooks.json"
+    cmds:
+      - rtk init -g --agent antigravity --hook-only --auto-patch
+
+  check:core:
+    desc: Report the state of RTK binary, config, pipeline, and filter trust (read-only)
+    silent: true
+    cmds:
+      - |
+        note() { printf '  %-6s %s\n' "$1" "$2"; }
+        gaps=0
+        want="{{trimPrefix "v" .RTK_VERSION}}"
+        if [ "$(rtk --version 2>/dev/null)" = "rtk $want" ] && rtk gain >/dev/null 2>&1; then
+          note ok "rtk {{.RTK_VERSION}}"
+        else
+          note MISS "rtk {{.RTK_VERSION}}"
+          gaps=$((gaps + 1))
+        fi
+        if python3 {{.INSTALL_CFG}} "{{.RTK_CONFIG_DIR}}" config --check >/dev/null 2>&1; then
+          note ok "rtk config (config.toml, pipeline.toml, filters.toml)"
+        else
+          note MISS "rtk config"
+          gaps=$((gaps + 1))
+        fi
+        hash=$(sha256sum "{{.RTK_CONFIG_DIR}}/filters.toml" 2>/dev/null | cut -d' ' -f1 || true)
+        if [ -n "$hash" ] && rtk trust --list 2>/dev/null | grep -q "sha256:$hash"; then
+          note ok "rtk filters trusted"
+        else
+          note MISS "rtk filters trust"
+          gaps=$((gaps + 1))
+        fi
+        if rtk pipeline validate >/dev/null 2>&1; then
+          note ok "rtk pipeline (rtk:posthook)"
+        else
+          note MISS "rtk pipeline"
+          gaps=$((gaps + 1))
+        fi
+        exit "$gaps"
+
+  check:
+    desc: Report the state of RTK core and all agent hooks (read-only)
+    silent: true
+    cmds:
+      - |
+        note() { printf '  %-6s %s\n' "$1" "$2"; }
+        gaps=0
+        task --silent check:core || gaps=$?
+        if [ -f "{{.OC_DIR}}/plugins/rtk.ts" ]; then
+          note ok "opencode rtk.ts"
+        else
+          note MISS "opencode rtk.ts"
+          gaps=$((gaps + 1))
+        fi
+        if grep -q 'rtk hook claude' "{{.CLAUDE_DIR}}/settings.json" 2>/dev/null && grep -q '"PostToolUse"' "{{.CLAUDE_DIR}}/settings.json" 2>/dev/null; then
+          note ok "claude hooks (PreToolUse + PostToolUse)"
+        else
+          note MISS "claude hooks"
+          gaps=$((gaps + 1))
+        fi
+        if [ -f "{{.AGY_DIR}}/plugins/rtk/hooks.json" ]; then
+          note ok "antigravity rtk plugin"
+        else
+          note MISS "antigravity rtk plugin"
+          gaps=$((gaps + 1))
+        fi
+        echo
+        if [ "$gaps" -eq 0 ]; then
+          echo "everything applied"
+        else
+          echo "$gaps pending — run: task install"
+        fi
+
+  verify:
+    desc: Like check, but exits 1 when something is missing
+    silent: true
+    cmds:
+      - |
+        out=$(task --silent check)
+        echo "$out"
+        echo "$out" | grep -q "everything applied" || exit 1
+
+  lint:
+    desc: Validate TOML configs, Python scripts, and shell test syntax
+    cmds:
+      - python3 -c 'import glob, tomllib; [tomllib.load(open(f, "rb")) for f in sorted(glob.glob("config/*.toml"))]'
+      - python3 -m py_compile scripts/install-config.py
+      - bash -n scripts/selftest.sh
+      - echo ok
+
+  test:
+    desc: Run RTK built-in verification and isolated smoke tests
+    cmds:
+      - rtk verify
+      - bash scripts/selftest.sh
+
+  docs:
+    desc: Lint the docs tree
+    cmds:
+      - python3 .agents/skills/docs-architect/scripts/docs_lint.py docs
+
+  uninstall:
+    desc: Remove managed RTK config files (leaves rtk binary and agent hooks intact)
+    cmds:
+      - python3 {{.INSTALL_CFG}} "{{.RTK_CONFIG_DIR}}" config --remove
