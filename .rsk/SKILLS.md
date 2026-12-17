@@ -151,7 +151,7 @@ Invoke the full skill when: the user wants a commit message or asks to commit, a
 
 Full guide: invoke the commit-author skill.
 
-## test-designer v1.3.0
+## test-designer v1.6.1
 
 Test suite design: logic tests separated from e2e tests, no time-based waiting, injectable clocks, readiness-gated e2e, redundancy pruning, flake triage.
 
@@ -165,6 +165,7 @@ Test suite design: logic tests separated from e2e tests, no time-based waiting, 
 - Prove each rule once, at the lowest tier. Delete tautological tests (mock-call asserts, expected values computed by the code under test), merge near-duplicates into table-driven cases, skip logic-free code.
 - Triage a flake before touching it: hidden wait, shared state, ambient time, real race, environment.
 - Audit by signal before cutting: cases per tier, call-count asserts, mocks of own or framework modules, sleeps, opt-in suites, repeated titles. Delete mirror tests first, then move tiers, then merge.
+- Several agents share one machine: check the load first (`uptime`, `free -h`, running sessions), then cap - profile is a starting point, lower under load, higher only after measuring. Cap workers per invocation (never `-n auto`), cap memory (`systemd-run --scope -p MemoryMax=`), set per-test timeouts, serialise heavy tests, and measure peak RSS once.
 
 ### Hard constraints
 - No retry or raised timeout to hide an undiagnosed flake; a retry needs a tracked owner and deadline.
