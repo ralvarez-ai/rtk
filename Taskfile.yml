@@ -43,10 +43,16 @@ tasks:
         if command -v mmdc >/dev/null 2>&1; then
           mmd_files=$(find docs/diagrams -name '*.mmd' | sort)
           if [ -n "$mmd_files" ]; then
+            # htmlLabels:false renders real <text> instead of foreignObject HTML (the
+            # white-text-on-dark bug); mmdc 12.x reads this only from a config file.
+            mmdc_cfg=$(mktemp)
+            printf '{"htmlLabels":false}' > "$mmdc_cfg"
             for f in $mmd_files; do
               echo "mmdc: $f -> ${f%.mmd}.svg"
-              mmdc -i "$f" -o "${f%.mmd}.svg"
+              mmdc -i "$f" -o "${f%.mmd}.svg" -c "$mmdc_cfg"
+              python3 scripts/bake-diagram-bg.py "${f%.mmd}.svg"
             done
+            rm -f "$mmdc_cfg"
           else
             echo "no .mmd files found under docs/diagrams/"
           fi
