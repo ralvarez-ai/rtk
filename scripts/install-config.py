@@ -41,6 +41,10 @@ def backup_file(target: Path) -> Path:
 
 
 def apply_files(target_dir: Path, src_dir: Path, dry_run: bool) -> int:
+    missing = [name for name in MANAGED_FILES if not (src_dir / name).is_file()]
+    if missing:
+        print(f"error: missing source config files in {src_dir}: {', '.join(missing)}", file=sys.stderr)
+        return 2
     if not dry_run:
         target_dir.mkdir(parents=True, exist_ok=True, mode=DIR_MODE)
     changed = 0
@@ -62,7 +66,10 @@ def apply_files(target_dir: Path, src_dir: Path, dry_run: bool) -> int:
         dst.write_bytes(src_bytes)
         os.chmod(dst, FILE_MODE)
         print(f"  ✓   {dst}")
-    return 0 if dry_run or changed >= 0 else 1
+    if changed:
+        verb = "would update" if dry_run else "updated"
+        print(f"  {changed} file(s) {verb}")
+    return 0
 
 
 def check_files(target_dir: Path, src_dir: Path) -> int:

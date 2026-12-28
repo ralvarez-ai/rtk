@@ -11,3 +11,6 @@ Audit 2026-12-27 — Skill-based improvements.
 - `scripts/install-config.py:50` — `src.read_bytes()` runs before any existence check; a missing source file crashes with a raw traceback — fail fast with a message (guard clause).
 
 Source: repo-audit-2026-12-27/cluster reports
+
+## Resolution (2026-12-28): fixed
+- `scripts/install-config.py`: dead `changed >= 0` condition replaced with a summary print and EXIT_OK; added a fail-fast guard for missing source files (exit 2) before `read_bytes()`.
